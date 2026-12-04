@@ -55,6 +55,19 @@ cluster will actually change, `Will NOT redeploy` when your config changed
 but the render didn't, or nothing at all when there's genuinely nothing to
 report.
 
+### Moving or losing a pack
+
+If the pack or a var file recorded in state can't be read during refresh (the
+directory moved or was deleted, the cache was wiped, a `registry_source` can't
+be fetched), the refresh keeps the state unchanged instead of failing. The plan
+then runs `nomad-pack plan` with the pack your config now points at, which
+compares it with what is deployed on the cluster, and apply redeploys under the
+same deployment name.
+
+If the config still points at the missing pack, the plan succeeds with a
+"Couldn't preview nomad-pack diff" warning, drift is not checked, and apply
+does not redeploy it. Destroying a deployment still needs a readable pack.
+
 **Requirement:** the `nomad-pack` binary must be present on PATH wherever
 Terraform runs (or point `provider.binary_path` at it). It is not vendored
 or downloaded by this provider.
@@ -112,8 +125,9 @@ is applied, and a wiped cache is re-populated by the next plan. Notes:
   would restart existing jobs.
 - It cannot be combined with `registry`, and `ref` must be a tag or SHA.
 - It fetches during `terraform plan` (and refresh): plans run in CI populate
-  that runner's cache, and a git failure fails the refresh of an existing
-  deployment. For a new deployment the plan preview warns instead
+  that runner's cache. If the fetch fails during refresh, the deployment keeps
+  its state and the plan continues (see "Moving or losing a pack"). For a new
+  deployment the plan preview warns instead
   ("Couldn't preview nomad-pack diff") and apply reports the error.
 - Old refs are never removed from the cache; use `nomad-pack registry delete`.
 - There is no import support for the attribute: after `terraform import`, add
@@ -143,10 +157,7 @@ doesn't need a manual `nomad-pack registry add` first (see
   Terraform runs (or provider aliases, if Terraform starts a separate
   process for each) against the same cache are not coordinated.
 - After a wiped cache, a `nomadpack_deployment` that uses the registry keeps
-  its state on refresh (its `nomad-pack plan` fails with "failed to find
-  pack", which is treated as a cache miss, not drift) while the registry
-  resource is re-added on apply. This applies only to registry packs, not
-  local-path packs.
+  its state on refresh while the registry resource is re-added on apply.
 - Deleting a registry that nomad-pack lists but has no packs left for (an
   earlier ref-scoped `registry delete` leaves the entry behind) succeeds.
   Read can't tell such an entry from a complete one: no nomad-pack command

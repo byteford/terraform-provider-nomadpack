@@ -359,9 +359,9 @@ func TestWipedCacheRefreshKeepsDeploymentAndDropsRegistry(t *testing.T) {
 	}
 }
 
-func TestDeploymentRefreshStillFailsForMissingLocalPack(t *testing.T) {
-	// A local-path pack that vanished is a real error, not a cache miss the
-	// registry resource can repair.
+// A local-path pack that moved must not fail the refresh either: the config
+// may already point at the new location, and the plan has to get that far.
+func TestDeploymentRefreshKeepsStateForMissingLocalPack(t *testing.T) {
 	script := "#!/bin/sh\n" + planPackMissing + "\n"
 	bin := filepath.Join(t.TempDir(), "nomad-pack")
 	if err := os.WriteFile(bin, []byte(script), 0o755); err != nil {
@@ -371,7 +371,10 @@ func TestDeploymentRefreshStillFailsForMissingLocalPack(t *testing.T) {
 	dst := deploymentState(t, dsch, "/mnt/e/packs/mosquitto", "", "")
 	resp := &resource.ReadResponse{State: dst}
 	d.Read(context.Background(), resource.ReadRequest{State: dst}, resp)
-	if !resp.Diagnostics.HasError() {
-		t.Fatal("expected an error for a missing local pack")
+	if resp.Diagnostics.HasError() {
+		t.Fatalf("unexpected diagnostics: %v", resp.Diagnostics)
+	}
+	if !resp.State.Raw.Equal(dst.Raw) {
+		t.Fatalf("state changed: %v", resp.State.Raw)
 	}
 }
