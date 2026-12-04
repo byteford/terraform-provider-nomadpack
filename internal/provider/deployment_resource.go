@@ -467,11 +467,14 @@ func (r *DeploymentResource) ModifyPlan(ctx context.Context, req resource.Modify
 		// e.g. a briefly unreachable Nomad cluster shouldn't block
 		// `terraform plan`. Create/Update will surface a real error at
 		// apply time if the problem persists.
+		consequence := "apply will still surface a real error if the problem persists. "
+		if haveState && !configTargetChanged {
+			consequence = "drift was not checked, and with no config change apply will not redeploy it. "
+		}
 		r.addWarningOnce(&resp.Diagnostics, packRef.Pack,
 			"Couldn't preview nomad-pack diff",
 			"nomad-pack plan failed while previewing this change; no preview is available "+
-				"for this plan, but apply will still surface a real error if the problem persists. "+
-				err.Error(),
+				"for this plan, and "+consequence+err.Error(),
 		)
 		if configTargetChanged {
 			// Update will run regardless (forced by some other attribute
@@ -638,6 +641,21 @@ func (r *DeploymentResource) Read(ctx context.Context, req resource.ReadRequest,
 
 	hasChanges, diff, _, err := r.client.Plan(ctx, state.toPackRef(), dep)
 	if err != nil {
+		// The pack or a var file is no longer where state says it is, e.g.
+		// it moved to a new path or registry, or nomad-pack's cache was
+		// wiped. The jobs are still running, so keep state as it is and let
+		// the refresh succeed: ModifyPlan then compares the cluster with
+		// what the config now asks for. This must come before the "not
+		// found" matching below, which some of these messages would hit.
+		if nomadpack.IsPackUnavailable(err) {
+			tflog.Warn(ctx, "pack in state is unavailable; skipping drift check", map[string]interface{}{
+				"pack":  state.Pack.ValueString(),
+				"error": err.Error(),
+			})
+			resp.Diagnostics.Append(resp.State.Set(ctx, &state)...)
+			return
+		}
+
 		// nomad-pack doesn't document a distinct "no such deployment"
 		// exit code (see the 255 catch-all in the plan command docs),
 		// so this is a best-effort match on typical CLI wording. If it
@@ -647,19 +665,6 @@ func (r *DeploymentResource) Read(ctx context.Context, req resource.ReadRequest,
 		var cliErr *nomadpack.CLIError
 		if errors.As(err, &cliErr) {
 			combined := strings.ToLower(cliErr.Output())
-
-			// A registry pack that isn't in nomad-pack's cache (e.g. the
-			// cache was wiped) makes `plan` fail with "failed to find
-			// pack" before it looks at the cluster. That says nothing
-			// about the deployment, whose jobs are still running, so keep
-			// its state untouched and let apply re-add the registry
-			// (nomadpack_registry). Aborting here would stop the refresh,
-			// and with it the recovery. Local-path packs are excluded: a
-			// missing pack directory there is a real error.
-			if state.Registry.ValueString() != "" && strings.Contains(combined, "failed to find pack") {
-				resp.Diagnostics.Append(resp.State.Set(ctx, &state)...)
-				return
-			}
 
 			if strings.Contains(combined, "no jobs found") ||
 				strings.Contains(combined, "not found") ||

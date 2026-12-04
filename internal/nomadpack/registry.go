@@ -325,7 +325,7 @@ func (c *Client) ensureRegistry(ctx context.Context, pack PackRef) (PackRef, err
 		return pack, nil
 	}
 	if _, err := c.registryAdd(ctx, reg); err != nil {
-		return pack, err
+		return pack, &RegistryFetchError{Err: err}
 	}
 	return pack, nil
 }
