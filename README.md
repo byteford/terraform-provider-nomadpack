@@ -64,6 +64,13 @@ then runs `nomad-pack plan` with the pack your config now points at, which
 compares it with what is deployed on the cluster, and apply redeploys under the
 same deployment name.
 
+The same applies when the pack is readable but no longer renders with the vars
+recorded in state, for example a `ref` on a branch that moved to a pack version
+with a new required variable: the refresh keeps the state and the plan renders
+your config instead, which is where the new variable is set. If the config does
+not render either, the plan shows nomad-pack's template error as a warning and
+apply fails on it.
+
 If the config still points at the missing pack, the plan succeeds with a
 "Couldn't preview nomad-pack diff" warning, drift is not checked, and apply
 does not redeploy it. Destroying a deployment still needs a readable pack.

@@ -43,3 +43,25 @@ func IsPackUnavailable(err error) bool {
 	}
 	return false
 }
+
+// IsPackRenderError reports whether err means nomad-pack read the pack but
+// could not render its templates with the variables it was given: a
+// template called fail, or a variable had a value the template rejects.
+// nomad-pack v0.4.2 prints these under "Failed To Process Pack" with a
+// "Filename:" context line naming the template (PackTemplateError in
+// nomad-pack's internal/pkg/errors). Other "Failed To Process Pack"
+// failures, such as a Nomad connection error, carry no Filename line and
+// are not matched.
+//
+// During refresh this happens when the pack behind a moving ref (a branch)
+// gained a variable that the vars recorded in state do not satisfy. Like an
+// unavailable pack, it says nothing about what is running on the cluster.
+func IsPackRenderError(err error) bool {
+	var cliErr *CLIError
+	if !errors.As(err, &cliErr) {
+		return false
+	}
+	out := strings.ToLower(cliErr.Output())
+	return strings.Contains(out, "failed to process pack") &&
+		strings.Contains(out, "filename:")
+}

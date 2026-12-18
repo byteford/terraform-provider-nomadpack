@@ -32,12 +32,15 @@ func TestAddWarningOnceAllowsDifferentContentForSameResource(t *testing.T) {
 
 func TestAddWarningOnceKeepsResourcesIndependent(t *testing.T) {
 	r := &DeploymentResource{}
-	var diags diag.Diagnostics
+	// Each resource gets its own response diagnostics from the framework.
+	// A shared diag.Diagnostics would drop the second warning by itself,
+	// since Append skips a diagnostic equal to one it already holds.
+	var first, second diag.Diagnostics
 
-	r.addWarningOnce(&diags, "authentik", "Will redeploy", "same text")
-	r.addWarningOnce(&diags, "monitoring", "Will redeploy", "same text")
+	r.addWarningOnce(&first, "authentik", "Will redeploy", "same text")
+	r.addWarningOnce(&second, "monitoring", "Will redeploy", "same text")
 
-	if len(diags) != 2 {
-		t.Fatalf("expected warnings for two different resources to both show, got %d", len(diags))
+	if len(first) != 1 || len(second) != 1 {
+		t.Fatalf("expected warnings for two different resources to both show, got %d and %d", len(first), len(second))
 	}
 }
