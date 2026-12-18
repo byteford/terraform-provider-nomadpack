@@ -45,23 +45,30 @@ func IsPackUnavailable(err error) bool {
 }
 
 // IsPackRenderError reports whether err means nomad-pack read the pack but
-// could not render its templates with the variables it was given: a
-// template called fail, or a variable had a value the template rejects.
-// nomad-pack v0.4.2 prints these under "Failed To Process Pack" with a
-// "Filename:" context line naming the template (PackTemplateError in
-// nomad-pack's internal/pkg/errors). Other "Failed To Process Pack"
-// failures, such as a Nomad connection error, carry no Filename line and
-// are not matched.
+// could not render it with the variables it was given: a template called
+// fail, a variable had a value the template rejects, or a variable was
+// passed that the pack does not declare. nomad-pack v0.4.2 prints the first
+// two under "Failed To Process Pack" with a "Filename:" context line naming
+// the template (PackTemplateError in nomad-pack's internal/pkg/errors); the
+// undeclared variable has no Filename line and reads `There is no variable
+// named "x"` with an "HCL Range: <value for var x from arguments>" context.
+// Other "Failed To Process Pack" failures, such as a Nomad connection
+// error, carry neither and are not matched.
 //
 // During refresh this happens when the pack behind a moving ref (a branch)
-// gained a variable that the vars recorded in state do not satisfy. Like an
-// unavailable pack, it says nothing about what is running on the cluster.
+// gained a variable that the vars recorded in state do not satisfy, or
+// dropped (or never had, after the ref moved) a variable that state still
+// sets. Like an unavailable pack, it says nothing about what is running on
+// the cluster.
 func IsPackRenderError(err error) bool {
 	var cliErr *CLIError
 	if !errors.As(err, &cliErr) {
 		return false
 	}
 	out := strings.ToLower(cliErr.Output())
-	return strings.Contains(out, "failed to process pack") &&
-		strings.Contains(out, "filename:")
+	if !strings.Contains(out, "failed to process pack") {
+		return false
+	}
+	return strings.Contains(out, "filename:") ||
+		strings.Contains(out, "there is no variable named")
 }
