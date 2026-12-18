@@ -2,6 +2,7 @@ package provider
 
 import (
 	"context"
+	"path/filepath"
 	"testing"
 
 	"github.com/hashicorp/terraform-plugin-framework/resource/schema/planmodifier"
@@ -9,6 +10,13 @@ import (
 )
 
 func TestPackPathPlanModifierSuppressesEquivalentPaths(t *testing.T) {
+	// The modifier resolves relative paths against the working directory,
+	// so build the absolute spelling from wherever the test runs.
+	absMonitoring, err := filepath.Abs("../packs/monitoring")
+	if err != nil {
+		t.Fatal(err)
+	}
+
 	tests := []struct {
 		name      string
 		state     string
@@ -18,8 +26,8 @@ func TestPackPathPlanModifierSuppressesEquivalentPaths(t *testing.T) {
 	}{
 		{
 			name:      "absolute vs relative to same dir",
-			state:     "/mnt/e/devcastops/nomad-pack/monitoring",
-			config:    "../../../devcastops/nomad-pack/monitoring",
+			state:     absMonitoring,
+			config:    "../packs/monitoring",
 			wantEqual: true,
 		},
 		{
