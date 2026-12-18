@@ -645,10 +645,27 @@ func (r *DeploymentResource) Read(ctx context.Context, req resource.ReadRequest,
 		// it moved to a new path or registry, or nomad-pack's cache was
 		// wiped. The jobs are still running, so keep state as it is and let
 		// the refresh succeed: ModifyPlan then compares the cluster with
-		// what the config now asks for. This must come before the "not
-		// found" matching below, which some of these messages would hit.
+		// what the config now asks for. This and the render check below
+		// must come before the "not found" matching further down, which
+		// some of these messages would hit.
 		if nomadpack.IsPackUnavailable(err) {
 			tflog.Warn(ctx, "pack in state is unavailable; skipping drift check", map[string]interface{}{
+				"pack":  state.Pack.ValueString(),
+				"error": err.Error(),
+			})
+			resp.Diagnostics.Append(resp.State.Set(ctx, &state)...)
+			return
+		}
+
+		// The pack is readable but no longer renders with the vars in
+		// state: typically a branch ref moved to a pack version that added
+		// a variable (or a check on one) the old vars don't satisfy. The
+		// jobs are still running and the new config may well carry the
+		// missing var, so keep state and let ModifyPlan render the config
+		// instead. If the config does not render either, ModifyPlan shows
+		// this same nomad-pack error as a warning and apply fails on it.
+		if nomadpack.IsPackRenderError(err) {
+			tflog.Warn(ctx, "pack in state does not render with the vars in state; skipping drift check", map[string]interface{}{
 				"pack":  state.Pack.ValueString(),
 				"error": err.Error(),
 			})
